@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Suite personal backup — Offline Chess</title>
+  <link rel="stylesheet" href="/personal-backup.css">
+  <script type="module" src="/personal-backup.js"></script>
+</head>
+<body><main>
+  <a href="/">Back to Landing Page</a>
+  <h1>Suite personal backup</h1>
+  <p>This local file contains private PGNs, training history, Saved Activities and preferences. It is <strong>not encrypted</strong>. No upload is made. Public collections and Suite caches are excluded.</p>
+  <p>Save and pause each Tool, then close other Suite tabs before exporting or restoring. Existing per-Tool import/export formats remain unchanged.</p>
+  <button type="button" data-export>Export Suite personal backup</button>
+  <p>Alternatively, pause and save open Tool tabs for one consistent export. Those tabs switch to a paused cover page; return to each Tool and use its normal Resume controls afterwards. A failed checkpoint refuses the export.</p>
+  <button type="button" data-checkpoint-export>Pause open Tools and export backup</button>
+  <p role="status" tabindex="-1" data-backup-status></p>
+  <section data-restore-section>
+    <h2>Restore personal backup</h2>
+    <label>Choose Suite personal backup <input type="file" accept=".json,application/json" data-file></label>
+    <div data-preview hidden></div>
+  </section>
+  <dialog aria-labelledby="replace-title" aria-describedby="replace-description" data-replace-confirm>
+    <h2 id="replace-title">Replace selected personal data?</h2>
+    <p id="replace-description" data-replace-description></p>
+    <p>Existing data in these sections will be removed and replaced, including intentionally empty sections. Unselected Tools, public collections and update consent stay unchanged. A local recovery journal is mandatory.</p>
+    <button type="button" data-export-before>Export current personal data first</button>
+    <button type="button" data-replace-yes>Replace selected personal data</button>
+    <button type="button" data-replace-no>Cancel replacement</button>
+  </dialog>
+  <dialog aria-labelledby="alternative-title" aria-describedby="alternative-description" data-alternative-confirm>
+    <h2 id="alternative-title">Activate retained alternative?</h2>
+    <p id="alternative-description" data-alternative-description></p>
+    <p>Your current activity or preference is retained as an alternative. Timers stay paused. Close other Suite tabs before continuing.</p>
+    <button type="button" data-alternative-yes>Activate this alternative</button>
+    <button type="button" data-alternative-no>Keep current activity</button>
+  </dialog>
+  <section data-alternatives hidden><h2>Retained alternatives</h2><ul></ul></section>
+</main></body></html>

@@ -148,7 +148,7 @@ test("offline four-Tool round trips and browser reopening retain exact studies, 
   try {
     let page = await context.newPage();
     await page.goto("/");
-    await expect(page.getByRole("button", { name: "Offline status: Tools ready", exact: true })).toBeVisible();
+    await expect(page.locator("[data-tools]")).toHaveText("Tools: usable offline.");
     await context.setOffline(true);
     await page.clock.install({ time: new Date("2026-01-01") });
     await page.clock.pauseAt(new Date("2026-01-01T00:00:01Z"));

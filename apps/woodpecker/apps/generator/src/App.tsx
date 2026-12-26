@@ -111,6 +111,13 @@ function App() {
   const setSeed = (seed: string) => setActivity(a => ({ ...a, seed }));
   const setGeneratedSet = (generatedSet: PuzzleSet | null) => setActivity(a => ({ ...a, generatedSet }));
   const [isGenerating, setIsGenerating] = useState(false);
+  useEffect(() => {
+    const checkpoint = (event: Event) => {
+      (event as CustomEvent<{ waitUntil: (promise: Promise<boolean>) => void }>).detail.waitUntil(Promise.resolve(!isGenerating));
+    };
+    window.addEventListener("offline-chess:checkpoint", checkpoint);
+    return () => window.removeEventListener("offline-chess:checkpoint", checkpoint);
+  }, [isGenerating]);
   const outputHeading = useRef<HTMLHeadingElement>(null);
   const noticeElement = useRef<HTMLDivElement>(null);
   const [progress, setProgress] = useState({ scanned: 0, matches: 0 });
@@ -244,7 +251,7 @@ function App() {
       const { manifest: selectedManifest, index: indexPath } = await loadPuzzleIndex();
       const response = await fetch(indexPath);
       if (!response.ok) throw new Error("The local puzzle index could not be opened");
-      const result = await selectPuzzlesFromStream(parsePuzzleJsonl(response, indexPath.endsWith(".gz")), selection, setProgress);
+      const result = await selectPuzzlesFromStream(parsePuzzleJsonl(response, new URL(indexPath, location.href).pathname.endsWith(".gz")), selection, setProgress);
       if (result.kind === "insufficient") {
         setNotice({
           kind: "error",

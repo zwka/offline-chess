@@ -268,8 +268,9 @@ function App() {
           markDemoSeeded();
         }
         try {
-          // An explicit solution return must not consume another tab's unrelated Handoff.
-          const handoff = new URLSearchParams(location.search).has("solutionRun") ? null : await consumePendingPuzzleSetHandoff(next);
+          // Explicit recovery/review must not consume an unrelated pending Handoff.
+          const entryParams = new URLSearchParams(location.search);
+          const handoff = entryParams.has("solutionRun") || entryParams.get("recovered") === "1" ? null : await consumePendingPuzzleSetHandoff(next);
           if (handoff) {
             next = handoff.data;
             markDemoSeeded();
@@ -373,6 +374,9 @@ function App() {
   }
 
   useEffect(() => {
+    const checkpoint = (event: Event) => {
+      (event as CustomEvent<{ waitUntil: (promise: Promise<boolean>) => void }>).detail.waitUntil(prepareToNavigate());
+    };
     const onLink = (event: MouseEvent) => {
       if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
@@ -387,9 +391,11 @@ function App() {
       if (event.persisted) { setView("library"); setBoardPlayback(null); }
     };
     document.addEventListener("click", onLink);
+    window.addEventListener("offline-chess:checkpoint", checkpoint);
     window.addEventListener("pageshow", onPageShow);
     return () => {
       document.removeEventListener("click", onLink);
+      window.removeEventListener("offline-chess:checkpoint", checkpoint);
       window.removeEventListener("pageshow", onPageShow);
     };
   });

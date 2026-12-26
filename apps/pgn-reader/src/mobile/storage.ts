@@ -206,7 +206,7 @@ export class IndexedDbMobileStorage implements MobileLibraryStorage {
   }
 }
 
-function parseSnapshot(value: unknown): MobileStoredSnapshot {
+export function parseSnapshot(value: unknown): MobileStoredSnapshot {
   if (!isSnapshot(value)) {
     throw new MobileStorageError("Mobile Library storage has an unsupported schema.");
   }

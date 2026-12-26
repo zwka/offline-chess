@@ -137,6 +137,7 @@ function renderStudyNotice(): void {
 // Retry the current synchronous bookmark before Suite navigation. Merely visiting
 // an entry choice must not rewrite it; Puzzle Solution Study owns its own state.
 window.addEventListener("offline-chess:before-navigate", (event) => {
+  if (library.replacement) { event.preventDefault(); return; }
   if (!activeReader || !normalStudy.value) return;
   if (!normalStudy.save(normalStudy.value)) event.preventDefault();
   renderStudyNotice();
@@ -229,15 +230,17 @@ function renderSourceList(sources: MobileSourceRecord[]): void {
 function renderSourceItem(source: MobileSourceRecord): HTMLElement {
   const active = source.id === library.activeSourceId;
   const bookmark = source.resumeBookmark;
+  const sameName = library.sources.filter(item => item.name === source.name).length > 1;
+  const versionLabel = sameName ? `${source.name} · retained version ${source.id}` : source.name;
   const select = h(
     "button",
     {
       class: `source-select${active ? " source-select-active" : ""}`,
       type: "button",
-      "aria-label": `Select ${source.name}`,
+      "aria-label": `Select ${versionLabel}`,
       ...(active ? { "aria-current": "true" } : {}),
     },
-    h("strong", { class: "source-select-name" }, source.name),
+    h("strong", { class: "source-select-name" }, versionLabel),
     h("span", { class: "source-select-meta" }, `${source.game_count} Game record${source.game_count === 1 ? "" : "s"}`),
     active ? h("span", { class: "source-active-mark" }, "Active") : null,
   );
@@ -267,8 +270,8 @@ function renderSourceItem(source: MobileSourceRecord): HTMLElement {
     {
       class: "source-remove",
       type: "button",
-      "aria-label": `Remove ${source.name}`,
-      title: `Remove ${source.name}`,
+      "aria-label": `Remove ${versionLabel}`,
+      title: `Remove ${versionLabel}`,
     },
     "Remove",
   );

@@ -49,6 +49,10 @@ const schema = z.object({ version: z.literal(1), activity: z.union([
   z.object({ kind: z.literal("finished"), attempt: AttemptSchema })
 ]) });
 
+export function parseActivitySnapshot(value: unknown) {
+  return schema.parse(value);
+}
+
 export function readActivity(): { status: "empty" | "invalid" | "unavailable"; activity?: never } | { status: "saved"; activity: Activity } {
   try {
     const raw = window.localStorage.getItem(ACTIVITY_KEY);

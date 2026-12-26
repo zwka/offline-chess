@@ -35,3 +35,15 @@ _Avoid_: Draft, backup, Run (which has a specific meaning in Trainer)
 **Puzzle Solution Study**:
 A separate PGN Reader view of a Puzzle's supplied solution after the player has solved the Puzzle or revealed its solution. It leaves the player's existing PGN study separate and is not engine analysis.
 _Avoid_: Analysis, Handoff (which passes a Puzzle Set from Generator to Trainer)
+
+**Puzzle Collection**:
+A published source of Puzzles available to Woodpecker Generator for creating Puzzle Sets. It is distinct from a player's generated Puzzle Set and personal training history.
+_Avoid_: Puzzle Set (generated output), Library (PGN Reader content)
+
+**Verified Collection Snapshot**:
+A complete, verified version of a Puzzle Collection available locally and compatible with the installed Suite. A newer published version does not itself replace the snapshot available for offline use.
+_Avoid_: Latest version (which may not be locally available or verified), backup (personal data recovery)
+
+**Offline Readiness**:
+The combined assurance that required Tool resources and a full, compatible Verified Collection Snapshot are available locally. It is distinct from connectivity and from the usability of individual Tools without the full Puzzle Collection.
+_Avoid_: Tool readiness (only one part of the assurance), online status
