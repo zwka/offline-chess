@@ -56,7 +56,7 @@ if (themeToggle) {
   });
 }
 
-if ("serviceWorker" in navigator) {
+if (navigator.serviceWorker) {
   void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
     // Ignore service worker registration errors in unsupported contexts.
   });

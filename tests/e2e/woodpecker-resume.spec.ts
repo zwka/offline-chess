@@ -190,11 +190,12 @@ test("invalid activity records do not hide valid imported content", async ({ pag
   await expect(page.getByText("Puzzle 01")).toBeVisible();
 });
 
-test("unavailable IndexedDB reports an actionable failure instead of perpetual loading", async ({ page }) => {
+test("unavailable IndexedDB blocks Tool entry before uncertain recovery and reports an actionable failure", async ({ page }) => {
   await page.addInitScript(() => { indexedDB.open = () => { throw new DOMException("Denied", "SecurityError"); }; });
   await page.goto("/woodpecker-trainer/");
   await expect(page.getByRole("alert")).toContainText("Reload to try again");
-  await expect(page.getByText("Saved activity is unavailable. No Run has been started.")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("Personal-data recovery unavailable");
+  await expect(page.getByRole("button", { name: "Start new Run" })).toHaveCount(0);
   await expect(page.getByText("Opening local Trainer storage...")).toHaveCount(0);
   await page.getByRole("link", { name: "Offline Chess", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Offline Chess", exact: true })).toBeVisible();

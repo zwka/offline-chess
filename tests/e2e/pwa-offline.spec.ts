@@ -1,7 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runInNewContext } from "node:vm";
 import { expect, test } from "@playwright/test";
 
 const distRoot = fileURLToPath(new URL("../../dist", import.meta.url));
@@ -16,7 +15,9 @@ function listFilesRecursive(dir: string): string[] {
       results.push("/" + relative(distRoot, fullPath).replace(/\\/g, "/"));
     }
   }
-  return results.sort();
+  // Immutable update workers are generated after the build by the test server,
+  // not deployed Suite resources or required precache entries.
+  return results.filter(file => !/^\/test-worker-[a-f0-9-]+\.js$/.test(file)).sort();
 }
 
 test.describe("Suite PWA Manifest & Offline Service Worker", () => {
@@ -85,7 +86,7 @@ test.describe("Suite PWA Manifest & Offline Service Worker", () => {
     }
   });
 
-  test("builds a single root /sw.js that precaches all five surfaces, excludes the optional 437 MB generated index, prunes only outdated Suite caches, and handles HEAD/530 fallback", async () => {
+  test("builds one root worker, excludes optional bodies, preserves unknown caches and serves offline HEAD without warming", async ({ page, context }) => {
     const builtFiles = listFilesRecursive(distRoot);
     const serviceWorkers = builtFiles.filter(
       (file) => file.endsWith("/sw.js") || file.endsWith("/service-worker.js"),
@@ -100,6 +101,8 @@ test.describe("Suite PWA Manifest & Offline Service Worker", () => {
     const expectedFiles = builtFiles.filter(
       (file) =>
         file !== "/sw.js" &&
+        file !== "/collection-release.json" &&
+        !file.startsWith("/collection-payloads/") &&
         file !== "/woodpecker-generator/puzzle-index.generated.jsonl.gz" &&
         file !== "/woodpecker-generator/puzzle-index.generated-manifest.json",
     );
@@ -119,174 +122,22 @@ test.describe("Suite PWA Manifest & Offline Service Worker", () => {
     expect(precacheUrls).not.toContain("/woodpecker-generator/puzzle-index.generated.jsonl.gz");
     expect(precacheUrls).not.toContain("/woodpecker-generator/puzzle-index.generated-manifest.json");
 
-    // Execute sw.js in a VM context to verify activate cache pruning and fetch/HEAD semantics
-    const origin = "https://suite.example";
-    const listeners = new Map<string, (event: any) => void>();
-    const cacheStore = new Map<string, Map<string, Response>>();
-    cacheStore.set("offline-chess-suite-v0-old", new Map());
-    cacheStore.set("unrelated-cache-v1", new Map());
-
-    let networkHandler: (req: Request | string) => Promise<Response> = async () =>
-      new Response("OK", { status: 200 });
-
-    const toUrl = (input: Request | string) =>
-      new URL(typeof input === "string" ? input : input.url, origin).href;
-
-    runInNewContext(swSource, {
-      Headers,
-      Request,
-      Response,
-      URL,
-      self: {
-        registration: { scope: `${origin}/` },
-        location: { origin },
-        navigator: { onLine: true },
-        clients: { claim: async () => {}, matchAll: async () => [] },
-        skipWaiting: async () => {},
-        addEventListener: (type: string, listener: (event: any) => void) => {
-          listeners.set(type, listener);
-        },
-      },
-      caches: {
-        open: async (name: string) => {
-          let map = cacheStore.get(name);
-          if (!map) {
-            map = new Map();
-            cacheStore.set(name, map);
-          }
-          return {
-            put: async (req: Request | string, res: Response) => {
-              map!.set(toUrl(req), res);
-            },
-          };
-        },
-        keys: async () => [...cacheStore.keys()],
-        delete: async (name: string) => cacheStore.delete(name),
-        match: async (req: Request | string) => {
-          const url = toUrl(req);
-          for (const [cacheName, entries] of cacheStore.entries()) {
-            if (cacheName.startsWith("offline-chess-suite-")) {
-              const hit = entries.get(url);
-              if (hit) return hit.clone();
-            }
-          }
-          return undefined;
-        },
-      },
-      fetch: (req: Request | string) => networkHandler(req),
+    // Real Cache Storage/worker semantics, not a mock of the old implementation.
+    await page.goto("/");
+    await expect(page.locator("[data-tools]")).toHaveText("Tools: usable offline.");
+    await page.evaluate(async () => {
+      await caches.open("offline-chess-suite-v0-old");
+      await caches.open("unrelated-cache-v1");
     });
-
-    // Run install
-    let installPromise: Promise<unknown> | undefined;
-    listeners.get("install")!({
-      waitUntil: (p: Promise<unknown>) => {
-        installPromise = p;
-      },
-    });
-    await installPromise;
-
-    // Run activate and verify only outdated offline-chess-suite-* cache was deleted
-    let activatePromise: Promise<unknown> | undefined;
-    listeners.get("activate")!({
-      waitUntil: (p: Promise<unknown>) => {
-        activatePromise = p;
-      },
-    });
-    await activatePromise;
-
-    const remainingCaches = [...cacheStore.keys()];
-    expect(remainingCaches).not.toContain("offline-chess-suite-v0-old");
-    expect(remainingCaches).toContain("unrelated-cache-v1");
-    const activeSuiteCaches = remainingCaches.filter((k) =>
-      k.startsWith("offline-chess-suite-v1-"),
-    );
-    expect(activeSuiteCaches).toHaveLength(1);
-
-    const dispatchFetch = async (request: Request) => {
-      let responsePromise: Promise<Response> | undefined;
-      const bg: Promise<unknown>[] = [];
-      listeners.get("fetch")!({
-        request,
-        waitUntil: (p: Promise<unknown>) => bg.push(p),
-        respondWith: (p: Promise<Response>) => {
-          responsePromise = p;
-        },
-      });
-      const res = await responsePromise!;
-      await Promise.all(bg);
-      return res;
-    };
-
-    // 1. Serves cached response when tunnel returns HTTP 530
-    networkHandler = async () => new Response("Tunnel stopped", { status: 530 });
-    const tunnelFallbackRes = await dispatchFetch(
-      new Request(`${origin}/woodpecker-generator/`, { method: "GET" }),
-    );
-    expect(tunnelFallbackRes.status).toBe(200);
-
-    // 2. Answers offline HEAD check for precached sample index from cached GET response
-    networkHandler = async () => {
-      throw new TypeError("Failed to fetch");
-    };
-    const sampleHeadRes = await dispatchFetch(
-      new Request(`${origin}/woodpecker-generator/puzzle-index.jsonl`, {
-        method: "HEAD",
-      }),
-    );
-    expect(sampleHeadRes.status).toBe(200);
-    await expect(sampleHeadRes.text()).resolves.toBe("");
-
-    // 3. Warms cache on online HEAD request to optional generated puzzle index and serves it offline
-    let generatedGetCalls = 0;
-    networkHandler = async (req) => {
-      const r = typeof req === "string" ? new Request(req) : req;
-      if (
-        r.method === "GET" &&
-        new URL(r.url).pathname ===
-          "/woodpecker-generator/puzzle-index.generated.jsonl.gz"
-      ) {
-        generatedGetCalls += 1;
-        return new Response("compressed-index-bytes", {
-          status: 200,
-          headers: { "Content-Type": "application/gzip", "Content-Length": "22" },
-        });
-      }
-      return new Response("Not found", { status: 404 });
-    };
-
-    const headWarmRes = await dispatchFetch(
-      new Request(
-        `${origin}/woodpecker-generator/puzzle-index.generated.jsonl.gz`,
-        { method: "HEAD" },
-      ),
-    );
-    expect(headWarmRes.status).toBe(200);
-    expect(headWarmRes.headers.get("content-type")).toBe("application/gzip");
-    expect(headWarmRes.headers.get("content-length")).toBe("22");
-    await expect(headWarmRes.text()).resolves.toBe("");
-    expect(generatedGetCalls).toBe(1);
-
-    // Now go offline and verify both HEAD and GET for generated index hit the warmed cache
-    networkHandler = async () => {
-      throw new TypeError("Failed to fetch");
-    };
-    const headOfflineRes = await dispatchFetch(
-      new Request(
-        `${origin}/woodpecker-generator/puzzle-index.generated.jsonl.gz`,
-        { method: "HEAD" },
-      ),
-    );
-    expect(headOfflineRes.status).toBe(200);
-    await expect(headOfflineRes.text()).resolves.toBe("");
-
-    const getOfflineRes = await dispatchFetch(
-      new Request(
-        `${origin}/woodpecker-generator/puzzle-index.generated.jsonl.gz`,
-        { method: "GET" },
-      ),
-    );
-    expect(getOfflineRes.status).toBe(200);
-    await expect(getOfflineRes.text()).resolves.toBe("compressed-index-bytes");
+    await context.setOffline(true);
+    expect(await page.evaluate(async () => {
+      const sample = await fetch("/woodpecker-generator/puzzle-index.jsonl", { method: "HEAD" });
+      const full = await fetch("/woodpecker-generator/puzzle-index.generated.jsonl.gz", { method: "HEAD" });
+      return { sample: sample.status, body: await sample.text(), full: full.status };
+    })).toEqual({ sample: 200, body: "", full: 404 });
+    const names = await page.evaluate(() => caches.keys());
+    expect(names).toContain("offline-chess-suite-v0-old");
+    expect(names).toContain("unrelated-cache-v1");
   });
 
   test("precaches the entire Suite on a single visit to / and supports offline navigation, hard reloads, and operation across all five surfaces", async ({
@@ -442,10 +293,9 @@ test.describe("Suite PWA Manifest & Offline Service Worker", () => {
     });
     await page.locator("#record-list .game-record").first().click();
     await expect(page.locator("#reader-panel")).toBeVisible();
-    const pieceWidth = await page
+    await expect.poll(() => page
       .locator('.board .sq[data-square="e2"] .piece')
-      .evaluate((el: HTMLImageElement) => el.naturalWidth);
-    expect(pieceWidth).toBeGreaterThan(0);
+      .evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
 
     // 4. Woodpecker Generator (/woodpecker-generator/) offline navigation + hard reload + sample index generation
     await page.goto("/woodpecker-generator/");

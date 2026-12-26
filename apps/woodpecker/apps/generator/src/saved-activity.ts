@@ -22,7 +22,7 @@ export const freshGeneratorActivity = (): GeneratorActivity => ({
   generatedSet: null, matches: 0,
 });
 
-function parseActivity(value: unknown): GeneratorActivity {
+export function parseActivity(value: unknown): GeneratorActivity {
   if (!value || typeof value !== "object") throw new Error("Invalid activity");
   const record = value as Record<string, unknown>;
   if (record.kind !== "generator-activity" || record.schemaVersion !== 1) throw new Error("Unsupported activity");

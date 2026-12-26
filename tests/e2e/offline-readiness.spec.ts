@@ -1,17 +1,21 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { installWorkerUpdateFixture, replaceFixtureWorker } from "./worker-update-fixture";
+
+test.beforeEach(async ({ page }) => installWorkerUpdateFixture(page));
 
 const workerSource = () => readFileSync(new URL("../../dist/sw.js", import.meta.url), "utf8");
+const toolsUsable = (page: any) => expect(page.locator("[data-tools]")).toHaveText("Tools: usable offline.", { timeout: 20000 });
 
 test("installation remains checking until resources can be verified", async ({ page, context }) => {
   await context.route("**/sw.js", route => route.fulfill({
     contentType: "application/javascript",
-    body: workerSource().replace("const cache = await caches.open(CACHE);\n    await Promise.all", "await new Promise(resolve => setTimeout(resolve, 2500));\n    const cache = await caches.open(CACHE);\n    await Promise.all"),
+    body: workerSource().replace("event.waitUntil(stageRequired().catch", "event.waitUntil(new Promise(resolve => setTimeout(resolve, 2500)).then(() => stageRequired()).catch"),
   }));
   await page.goto("/");
   await page.waitForFunction(async () => Boolean((await navigator.serviceWorker.getRegistration())?.installing));
-  await expect(page.getByRole("button", { name: "Offline status: Checking" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Offline status: Tools ready" })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole("button", { name: "Offline status: Not ready", exact: true })).toBeVisible();
+  await toolsUsable(page);
 });
 
 test("verified Tool readiness has accessible local-only details on every surface", async ({ page, context }) => {
@@ -20,7 +24,8 @@ test("verified Tool readiness has accessible local-only details on every surface
     if (request.url().includes("puzzle-index.generated.jsonl.gz")) fullIndexRequests.push(request.url());
   });
   await page.goto("/");
-  const control = page.getByRole("button", { name: "Offline status: Tools ready" });
+  await toolsUsable(page);
+  const control = page.getByRole("button", { name: "Offline status: Not ready", exact: true });
   await expect(control).toBeVisible({ timeout: 20000 });
   await control.click();
   const details = page.getByRole("dialog", { name: "Offline readiness" });
@@ -34,7 +39,9 @@ test("verified Tool readiness has accessible local-only details on every surface
   for (const path of ["/", "/blind-chess/", "/pgn-reader/", "/woodpecker-generator/", "/woodpecker-trainer/"]) {
     await page.goto(path);
     await page.reload();
-    await page.getByRole("button", { name: "Offline status: Tools ready" }).click();
+    await page.getByRole("button", { name: "Offline status: Not ready", exact: true }).click();
+    await expect(page.getByRole("status", { name: "Combined offline readiness" })).toHaveText("Not ready");
+    await expect(page.locator("[data-tools]")).toHaveText("Tools: usable offline.");
     await expect(details).toContainText("Offline — connectivity is not offline readiness");
     await page.keyboard.press("Escape");
   }
@@ -43,29 +50,30 @@ test("verified Tool readiness has accessible local-only details on every surface
 
 test("cache removal invalidates past success and registration alone cannot imply readiness", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Offline status: Tools ready" })).toBeVisible({ timeout: 20000 });
+  await toolsUsable(page);
   await page.evaluate(async () => {
     for (const name of await caches.keys()) await caches.delete(name);
   });
   await page.getByRole("button", { name: /Offline status/ }).click();
   await expect(page.getByRole("dialog")).toContainText("Required Tool resources are missing");
-  await expect(page.getByRole("button", { name: "Offline status: Tools incomplete" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Offline status: Not ready", exact: true })).toBeVisible();
   expect(await page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
   // Rechecking must not recreate an empty cache or perform a network repair.
-  await page.getByRole("button", { name: "Recheck resources" }).click();
+  await page.getByRole("button", { name: "Recheck resources", exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText("0 of");
   expect(await page.evaluate(() => caches.keys())).toEqual([]);
 });
 
 test("partial local resources identify the missing sample index", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Offline status: Tools ready" })).toBeVisible({ timeout: 20000 });
+  await toolsUsable(page);
   await page.evaluate(async () => {
     const name = (await caches.keys()).find(name => name.startsWith("offline-chess-suite-v1-"))!;
     await (await caches.open(name)).delete("/woodpecker-generator/puzzle-index.jsonl");
   });
   await page.getByRole("button", { name: /Offline status/ }).click();
-  await expect(page.getByRole("button", { name: "Offline status: Tools incomplete" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Offline status: Not ready", exact: true })).toBeVisible();
+  await page.getByText("Advanced", { exact: true }).click();
   await page.getByText("Required resource details", { exact: true }).click();
   await expect(page.getByRole("listitem")).toHaveText("/woodpecker-generator/puzzle-index.jsonl");
 });
@@ -75,27 +83,28 @@ test("unsupported browser reports unavailable without reassurance", async ({ pag
     Object.defineProperty(navigator, "serviceWorker", { value: undefined });
   });
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Offline status: Unavailable" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Offline status: Not ready", exact: true })).toBeVisible();
+  await expect(page.locator("[data-tools]")).toContainText("not verified");
 });
 
 test("failed install resources remain visibly incomplete", async ({ page, context }) => {
   await context.route("**/sw.js", route => route.fulfill({
     contentType: "application/javascript",
-    body: workerSource().replace("await fetch(url);", 'await (url === "/woodpecker-generator/puzzle-index.jsonl" ? Promise.reject(new Error("Network failure")) : fetch(url));'),
+    body: workerSource().replace('await fetch(path, { cache: "no-store" });', 'await (path === "/woodpecker-generator/puzzle-index.jsonl" ? Promise.reject(new Error("Network failure")) : fetch(path, { cache: "no-store" }));'),
   }));
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Offline status: Tools incomplete" })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole("button", { name: "Offline status: Error", exact: true })).toBeVisible({ timeout: 20000 });
   await page.getByRole("button", { name: /Offline status/ }).click();
-  await expect(page.getByRole("dialog")).toContainText("Some resources failed to cache during installation");
+  await expect(page.getByRole("dialog")).toContainText("Installation may be incomplete");
 });
 
-test("failed worker installation reports failure rather than registration success", async ({ page, context }) => {
+test("failed worker installation reports incomplete rather than registration success", async ({ page, context }) => {
   await context.route("**/sw.js", route => route.fulfill({
     contentType: "application/javascript",
-    body: workerSource().replace("const cache = await caches.open(CACHE);\n    await Promise.all", 'throw new Error("Quota exceeded");\n    const cache = await caches.open(CACHE);\n    await Promise.all'),
+    body: workerSource().replace("event.waitUntil(stageRequired().catch", 'event.waitUntil(Promise.reject(new Error("Quota exceeded")).catch'),
   }));
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Offline status: Check failed" })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole("button", { name: "Offline status: Error", exact: true })).toBeVisible({ timeout: 20000 });
 });
 
 test("storage verification failure is not ready", async ({ page, context }) => {
@@ -104,22 +113,24 @@ test("storage verification failure is not ready", async ({ page, context }) => {
     body: workerSource().replace("const exists =", 'throw new Error("Storage access denied"); const exists ='),
   }));
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Offline status: Check failed" })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole("button", { name: "Offline status: Error", exact: true })).toBeVisible({ timeout: 20000 });
   await page.getByRole("button", { name: /Offline status/ }).click();
   await expect(page.getByRole("dialog")).toContainText("Browser storage could not be read");
 });
 
-test("a worker update rechecks the new build rather than retaining old success", async ({ page, context }) => {
+test("a failed worker replacement reports failure while retaining old verified readiness", async ({ page, context }) => {
   let source = workerSource();
   await context.route("**/sw.js*", route => route.fulfill({ contentType: "application/javascript", body: source }));
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Offline status: Tools ready" })).toBeVisible({ timeout: 20000 });
+  await toolsUsable(page);
   source = source.replace(/const CACHE = "[^"]+";/, 'const CACHE = "offline-chess-suite-v1-update-fixture";')
-    .replace("await fetch(url);", 'await (url === "/woodpecker-generator/puzzle-index.jsonl" ? Promise.reject(new Error("Update failure")) : fetch(url));');
-  await page.evaluate(async () => { await navigator.serviceWorker.register("/sw.js?update-fixture", { scope: "/" }); });
-  await expect(page.getByRole("button", { name: "Offline status: Tools incomplete" })).toBeVisible({ timeout: 20000 });
+    .replace('await fetch(path, { cache: "no-store" });', 'await (path === "/woodpecker-generator/puzzle-index.jsonl" ? Promise.reject(new Error("Update failure")) : fetch(path, { cache: "no-store" }));');
+  await replaceFixtureWorker(page, "failed-readiness-update");
+  await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.installing?.state || "settled")).toBe("settled");
+  await expect(page.getByRole("button", { name: "Offline status: Error", exact: true })).toBeVisible({ timeout: 20000 });
+  await toolsUsable(page);
   await page.getByRole("button", { name: /Offline status/ }).click();
-  await expect(page.getByRole("dialog")).toContainText("Some resources failed to cache during installation");
+  await expect(page.getByRole("dialog")).toContainText("Suite update failed verification");
 });
 
 for (const theme of ["light", "dark"]) {
@@ -129,7 +140,7 @@ for (const theme of ["light", "dark"]) {
     const requests: string[] = [];
     page.on("request", request => { if (request.url().includes("puzzle-index.generated")) requests.push(request.url()); });
     await page.goto("/");
-    const control = page.getByRole("button", { name: "Offline status: Tools ready" });
+    const control = page.getByRole("button", { name: "Offline status: Not ready", exact: true });
     await expect(control).toBeVisible({ timeout: 20000 });
     await control.focus();
     await page.keyboard.press("Enter");

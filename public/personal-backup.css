@@ -1,0 +1,13 @@
+:root { color-scheme: dark; font: 1rem/1.6 system-ui, sans-serif; color: #eee; background: #172321; }
+html[data-theme="light"] { color-scheme: light; color: #262c27; background: #faf7ee; }
+body { margin: 0; }
+main { max-width: 48rem; padding: 1.25rem; margin: auto; overflow-wrap: anywhere; }
+a { color: inherit; }
+button, input, select { font: inherit; max-width: 100%; }
+button, select { color: inherit; background: transparent; border: 1px solid currentColor; border-radius: .4rem; padding: .65rem; margin: .25rem; min-height: 44px; }
+label { display: block; margin: .75rem 0; }
+:focus-visible { outline: 3px solid #b69a56; outline-offset: 3px; }
+[role="status"] { min-height: 2rem; }
+fieldset { min-width: 0; }
+dialog { color: inherit; background: inherit; border: 1px solid currentColor; border-radius: .75rem; width: min(34rem, calc(100vw - 4rem)); max-height: 80dvh; overflow: auto; }
+dialog::backdrop { background: #0009; }

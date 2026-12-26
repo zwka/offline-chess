@@ -320,6 +320,6 @@ button:disabled { opacity: .6; cursor: wait; }
   .history-detail { min-height: 380px; padding: 20px; }
   .history-run-meta { grid-template-columns: 1fr 1fr; }
   .result-row { grid-template-columns: 26px minmax(70px, 1fr) minmax(108px, 1.2fr); }
-  .result-retries { display: none; }
+  .result-retries { grid-column: 3; text-align: left; }
   .app-footer { width: 90vw; align-items: flex-start; flex-direction: column; gap: 8px; }
 }
